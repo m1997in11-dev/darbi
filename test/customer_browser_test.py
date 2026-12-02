@@ -1,0 +1,33 @@
+"""Customer app connected browser test with in-process API transport, synthetic data."""
+from pathlib import Path
+import os
+import sys,tempfile,json
+from datetime import datetime,timedelta
+from playwright.sync_api import sync_playwright,expect
+ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT/'server'))
+from app import Store,ApiError,TZ
+from test_api import payload,KEY
+with tempfile.TemporaryDirectory() as tmp:
+ codes=[];store=Store(Path(tmp)/'db.sqlite3',KEY,codes.append)
+ def call(path,data=None,token=''):return store.api('GET' if data is None else 'POST','/api'+path,data or {},token)
+ def login(p):
+  call('/auth/request',{'country':'YE','phone':p});return call('/auth/verify',{'country':'YE','phone':p,'code':codes[-1].split()[-1]})['token']
+ ref=login('700000007');rp=call('/customer/profile',{'name':'صديق اختبار'},ref);d=login('700000001');reg=call('/registration',payload(),d);a=call('/admin/drivers',token=KEY)['drivers'][0];call('/admin/driver/'+str(a['id']),{'status':'approved'},KEY);vid=reg['vehicles'][0]['id'];call('/admin/vehicle/'+vid,{'status':'approved','internationalPermit':True},KEY)
+ day=(datetime.now(TZ)+timedelta(days=2)).date().isoformat();data={'from':'صنعاء','to':'عدن','date':day,'time':'08:00','arrivalDate':day,'arrivalTime':'17:00','mode':'مشترك','vehicleId':vid,'seats':4,'price':'100','currency':'SAR','stops':['تعز'],'notes':''};tid=call('/trips',data,d)['trips'][0]['id']
+ def transport(path,options):
+  token=(options.get('headers',{}).get('Authorization',''))[7:];method=options.get('method','GET');data=json.loads(options.get('body') or '{}')
+  try:return {'status':200,'data':store.api(method,path,data,token)}
+  except ApiError as e:return {'status':e.status,'data':{'error':e.message}}
+ shim="<script>window.fetch=async(path,options={})=>{let r=await window.testTransport(path,options);return new Response(JSON.stringify(r.data),{status:r.status,headers:{'Content-Type':'application/json'}})};</script>"
+ with sync_playwright() as p:
+  b=p.chromium.launch(executable_path=os.environ.get('CHROMIUM','/usr/bin/chromium'),headless=True,args=['--no-sandbox']);page=b.new_page(viewport={'width':390,'height':844});admin=b.new_page(viewport={'width':1050,'height':900});errors=[]
+  for pg in [page,admin]:pg.expose_function('testTransport',transport);pg.on('pageerror',lambda e:errors.append(str(e)));pg.set_default_timeout(8000)
+  def click(a):page.locator(f'button[data-action="{a}"]').first.click()
+  def shot(n):page.screenshot(path=str(ROOT/'screenshots'/n),full_page=True)
+  page.set_content((ROOT/'customer/preview.html').read_text().replace('</head>',shim+'</head>'));shot('customer-welcome-v08.png');page.locator('#phone').fill('700000002');click('request');page.locator('#code').wait_for();page.locator('#code').fill(codes[-1].split()[-1]);click('verify');page.get_by_text('إلى أين تريد السفر؟',exact=True).wait_for();shot('customer-home-v08.png');click('tab:profile');page.locator('#profile-name').fill('مسافر تجريبي');click('save-profile');page.locator('#referral').wait_for();page.locator('#referral').fill(rp['referralCode']);click('referral');page.get_by_text('تم تسجيل الإحالة',exact=True).first.wait_for();click('tab:home');page.locator('#count').select_option('2');page.locator('#date').fill(day);click('search');page.get_by_text('الرحلات المتاحة · 1',exact=True).wait_for();shot('customer-search-v08.png');click('select:'+tid);click('seat:1');click('seat:3');page.locator('#total').get_by_text('200.00 SAR').wait_for();shot('customer-seats-v08.png');click('book');page.get_by_text('حجز #',exact=False).wait_for();page.get_by_text('تم تسجيل الحجز التجريبي رقم',exact=False).wait_for();shot('customer-bookings-v08.png');trip=call('/me',token=d)['trips'][0];assert trip['occupiedSeats']==[1,3];bid=trip['bookings'][0]['id'];click('chat:'+bid);page.locator('#message').fill('مرحباً، هذا حجز تجريبي');click('send-message');page.get_by_text('مرحباً، هذا حجز تجريبي',exact=True).wait_for();assert call('/chats/'+bid,token=d)['messages'][0]['body']=='مرحباً، هذا حجز تجريبي';call('/chats/'+bid,{'body':'أهلاً بك في دربي'},d);click('thread-refresh');page.get_by_text('أهلاً بك في دربي',exact=True).wait_for();shot('customer-chat-v08.png');click('tab:bookings');call('/trips/'+tid+'/start',{},d);call('/trips/'+tid+'/tracking/start',{'consent':True,'point':{'lat':15.35,'lng':44.2,'accuracy':20}},d);click('track:'+bid);page.get_by_text('15.35, 44.2',exact=True).wait_for();shot('customer-tracking-v08.png');click('tab:rewards');page.locator('.big').get_by_text('0',exact=True).wait_for();call('/bookings/'+bid+'/board',{},d);call('/trips/'+tid+'/finish',{},d);call('/admin/finance/bookings/'+bid+'/verify',{'amount':'200','reference':'CUSTOMER-BROWSER-TEST'},KEY);click('tab:rewards');page.locator('.big').get_by_text('300',exact=True).wait_for();assert call('/customer/rewards',token=ref)['balance']==250;shot('customer-rewards-v08.png');click('tab:bookings');click('tab:ratings');page.locator('.comment').fill('خدمة ممتازة');click('rate:'+bid);page.get_by_text('★ 5 · خدمة ممتازة',exact=False).wait_for();shot('customer-ratings-v08.png');click('tab:notifications');page.get_by_text('تم تأكيد حجزك',exact=False).wait_for();click('read-all');expect(page.locator('#unread')).to_have_text('');click('tab:profile');click('tab:support');page.locator('#subject').fill('استفسار تجريبي');page.locator('#support-message').fill('اختبار مركز الدعم');click('support-create');page.get_by_text('اختبار مركز الدعم',exact=True).wait_for();shot('customer-support-v08.png');
+  # Administration: read new customer reward balances and referral result.
+  admin.set_content((ROOT/'server/admin.html').read_text().replace('</head>',shim+'</head>'));admin.locator('#key').fill(KEY);admin.locator('#enter').click();admin.locator('#customer-rewards-refresh').click();admin.locator('#customer-rewards-list').get_by_text('الرصيد: 300 نقطة',exact=False).wait_for();admin.screenshot(path=str(ROOT/'screenshots'/'admin-customer-rewards-v08.png'),full_page=True)
+  # Check admin API access independently; old browser test exercises admin login.
+  balances=call('/admin/customer-rewards',token=KEY)['customers'];assert sorted(x['balance'] for x in balances)==[250,300]
+  click('tab:profile');click('logout');page.get_by_text('تسجيل الدخول',exact=True).wait_for();assert not errors,errors;b.close()
+ print('Customer browser/store integration PASS: OTP, profile, referral, route/date/passenger filters, seat selection, shared booking visibility, two-way chat, foreground tracking, verified points and referral reward, ratings, notifications, support, logout. Admin rewards API verified. No JS errors.')

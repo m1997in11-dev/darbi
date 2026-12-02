@@ -1,0 +1,14 @@
+const {test}=require('node:test');const assert=require('node:assert/strict');const C=require('../src/core.cjs');
+const demo=C.approveSample(),v=demo.vehicles[0];const future='2099-12-01';const trip={...C.newTrip(),vehicleId:v.id,date:future,time:'09:00',seats:'3',price:'15000'};
+test('normalizes Arabic digits',()=>assert.equal(C.norm('٧١٢٣٤٥٦٧٨'),'712345678'));
+test('validates Yemen and Saudi local numbers',()=>{assert(C.phoneValid('YE','777123456'));assert(C.phoneValid('SA','512345678'));assert(!C.phoneValid('YE','512345678'));assert(!C.phoneValid('SA','123'));});
+test('empty profile rejected',()=>assert.equal(C.profileErrors(C.emptyProfile()).length,3));
+test('complete sample profile accepted',()=>assert.deepEqual(C.profileErrors(demo.profile),[]));
+test('missing documents rejected',()=>assert.equal(C.docsErrors(C.emptyProfile()).length,3));
+test('vehicle validated',()=>{assert(C.vehicleErrors(C.emptyVehicle()).length>0);assert.deepEqual(C.vehicleErrors(v),[]);});
+test('route classifications',()=>{assert.equal(C.routeKind('صنعاء','عدن'),'local');assert.equal(C.routeKind('عدن','الرياض'),'international');assert.equal(C.routeKind('الرياض','صنعاء'),'international');assert.equal(C.routeKind('جدة','الرياض'),null);assert.equal(C.routeKind('صنعاء','صنعاء'),null);});
+test('approved valid trip',()=>assert.deepEqual(C.tripErrors(trip,v,true),[]));
+test('unapproved driver or vehicle blocked',()=>{assert(C.tripErrors(trip,v,false).length);assert(C.tripErrors(trip,{...v,status:'pending'},true).length);});
+test('excess seats and nonpositive price rejected',()=>{assert(C.tripErrors({...trip,seats:'13',price:'0'},v,true).length>=2);});
+test('past date and invalid route rejected',()=>assert(C.tripErrors({...trip,date:'2000-01-01',to:trip.from},v,true).length>=2));
+test('international permit required',()=>{assert(C.tripErrors({...trip,to:'الرياض'},{...v,internationalPermit:false},true).length);assert.deepEqual(C.tripErrors({...trip,to:'الرياض',currency:'SAR'},v,true),[]);});

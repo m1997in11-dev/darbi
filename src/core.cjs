@@ -1,0 +1,20 @@
+(function(root){
+  'use strict';
+  const cities={YE:['صنعاء','عدن','تعز','إب','الحديدة','ذمار','مأرب','سيئون','المكلا','عتق','لحج','أبين','الضالع','حجة','عمران','صعدة','البيضاء','المهرة'],SA:['الرياض','الدمام','جدة','مكة','المدينة المنورة','الطائف','نجران','جازان','أبها','خميس مشيط']};
+  const types=['سيارة صغيرة','دفع رباعي','باص صغير','باص كبير'];
+  const documents=['الصورة الشخصية','الهوية أو جواز السفر','رخصة القيادة'];
+  const vehiclePhotos=['الأمامية','الخلفية','الجانبية','المقاعد الداخلية','ملكية المركبة'];
+  const emptyProfile=()=>({name:'',country:'YE',phone:'',city:'',location:null,docs:{}});
+  const emptyVehicle=()=>({make:'',model:'',year:'',plate:'',color:'',type:types[0],seats:'',ac:true,photos:{}});
+  const newTrip=()=>({from:'صنعاء',to:'عدن',date:'',time:'08:00',mode:'مشترك',vehicleId:'',seats:'',price:'',currency:'YER',notes:''});
+  const norm=s=>String(s??'').replace(/[٠-٩]/g,c=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(c))).replace(/[۰-۹]/g,c=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c))).trim();
+  const phoneValid=(country,phone)=> country==='YE'?/^7\d{8}$/.test(norm(phone)): /^5\d{8}$/.test(norm(phone));
+  function profileErrors(p){const e=[];if(p.name.trim().split(/\s+/).length<3)e.push('أدخل اسمك الثلاثي على الأقل.');if(!phoneValid(p.country,p.phone))e.push('أدخل رقم هاتف محلي صحيحاً من 9 أرقام.');if(!cities[p.country]?.includes(p.city))e.push('حدد مدينة الإقامة.');return e;}
+  function docsErrors(p){return documents.filter(k=>!p.docs[k]).map(k=>'أضف '+k+'.');}
+  function vehicleErrors(v){const e=[];const y=Number(norm(v.year)), s=Number(norm(v.seats));if(!v.make.trim()||!v.model.trim())e.push('أدخل الشركة المصنعة والموديل.');if(!Number.isInteger(y)||y<1990||y>new Date().getFullYear()+1)e.push('أدخل سنة صنع صحيحة.');if(!v.plate.trim())e.push('أدخل رقم اللوحة.');if(!v.color.trim())e.push('أدخل لون المركبة.');if(!types.includes(v.type))e.push('حدد نوع المركبة.');if(!Number.isInteger(s)||s<1||s>60)e.push('أدخل عدد مقاعد الركاب من 1 إلى 60.');if(vehiclePhotos.some(k=>!v.photos[k]))e.push('أكمل صور المركبة ووثيقة الملكية.');return e;}
+  function routeKind(from,to){const a=Object.keys(cities).find(k=>cities[k].includes(from)),b=Object.keys(cities).find(k=>cities[k].includes(to));return !a||!b||from===to?null:a===b?(a==='YE'?'local':null):'international';}
+  const validDateTime=(d,t)=> /^\d{4}-\d{2}-\d{2}$/.test(d)&&/^\d{2}:\d{2}$/.test(t)&&Number.isFinite(new Date(d+'T'+t).getTime())&&new Date(d+'T'+t).getTime()>Date.now();
+  function tripErrors(t,vehicle,approved){const e=[];const kind=routeKind(t.from,t.to);if(!approved)e.push('يجب اعتماد السائق أولاً.');if(!vehicle||vehicle.status!=='approved')e.push('اختر مركبة معتمدة.');if(!kind)e.push('حدد مساراً مدعوماً بين مدينتين مختلفتين.');if(!validDateTime(t.date,t.time))e.push('اختر تاريخ ووقت سفر في المستقبل.');const s=Number(norm(t.seats)),p=Number(norm(t.price));if(!Number.isInteger(s)||s<1||s>Number(norm(vehicle?.seats)))e.push('عدد المقاعد يتجاوز السعة أو غير صالح.');if(!Number.isFinite(p)||p<=0)e.push('أدخل سعراً أكبر من صفر.');if(!['SAR','YER'].includes(t.currency))e.push('اختر عملة صحيحة.');if(!['مشترك','خاص'].includes(t.mode))e.push('اختر نوع الرحلة.');if(kind==='international'&&!vehicle?.internationalPermit)e.push('النقل الدولي يحتاج اعتماد التصاريح من الإدارة.');return e;}
+  function approveSample(){return {profile:{...emptyProfile(),name:'أحمد سالم محمد',phone:'700000000',city:'صنعاء',docs:Object.fromEntries(documents.map(k=>[k,'sample']))},vehicles:[{...emptyVehicle(),id:'demo-v1',make:'تويوتا',model:'هايس',year:'2022',plate:'تجريبي 001',color:'أبيض',type:'باص صغير',seats:'12',status:'approved',internationalPermit:true,photos:Object.fromEntries(vehiclePhotos.map(k=>[k,'sample']))}]};}
+  const api={cities,types,documents,vehiclePhotos,emptyProfile,emptyVehicle,newTrip,norm,phoneValid,profileErrors,docsErrors,vehicleErrors,routeKind,tripErrors,approveSample};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.DarbiCore=api;
+})(typeof globalThis!=='undefined'?globalThis:this);
