@@ -1,6 +1,13 @@
 name: Darbi local test APKs
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'with-loopback.cjs'
+      - 'customer/with-loopback.cjs'
+      - 'scripts/verify-preview-manifest.py'
+      - 'server/test_preview_policy.py'
 permissions:
   contents: read
 jobs:

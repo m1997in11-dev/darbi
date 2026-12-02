@@ -16,7 +16,7 @@ def verify(manifest, policy):
         raise ValueError('Base policy must reject cleartext')
     if domain is None or domain.attrib != {'cleartextTrafficPermitted':'true'}:
         raise ValueError('Loopback exception missing')
-    if len(domain) != 2 or any(d.tag != 'domain' or d.attrib or len(d) for d in domain) or {d.text for d in domain} != {'127.0.0.1','localhost'}:
+    if len(domain) != 2 or any(d.tag != 'domain' or d.attrib != {'includeSubdomains':'false'} or len(d) for d in domain) or {d.text for d in domain} != {'127.0.0.1','localhost'}:
         raise ValueError('Only exact loopback hosts may use HTTP')
 if __name__ == '__main__':
     verify(*sys.argv[1:]); print('Loopback-only policy verified.')
