@@ -1,3 +1,7 @@
+# Current status — V0.9.1 Android local test APKs built
+
+Both test APKs compiled and passed APK signature/manifest checks in [GitHub Actions #2](https://github.com/m1997in11-dev/darbi/actions/runs/46918840418), with 113/113 automated tests. Download the two Artifacts from that run. Actual Android device tests and public production deployment remain pending. See [the same-phone Termux test guide](PHONE-TEST.md) for a disposable seeded local demo. The sections below describe earlier development history, not the current APK build status.
+
 # Darbi V0.9.1 — Android preview build preparation
 
 **Development only. No APK has been built, no live server is deployed, and no production signing key is included.** The two independent Android IDs remain `com.darbi.driver` and `com.darbi.customer`; version 0.9.1 / versionCode 10. Keep all customer, identity, finance and location data fictitious. The shared server is deliberately restricted to loopback.
