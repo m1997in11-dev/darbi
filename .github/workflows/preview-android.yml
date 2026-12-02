@@ -1,0 +1,94 @@
+name: Darbi local test APKs
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    outputs:
+      revision: ${{ steps.prepare.outputs.revision }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Import uploaded source, if present, and verify
+        id: prepare
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          archive=darbi-source-v0.9.1.zip
+          if [[ -f "$archive" ]]; then
+            python3 - <<'PY'
+          from pathlib import Path, PurePosixPath
+          from zipfile import ZipFile
+          import stat
+          with ZipFile('darbi-source-v0.9.1.zip') as z:
+              if len(z.infolist()) > 200 or sum(x.file_size for x in z.infolist()) > 20000000:
+                  raise ValueError('Archive exceeds expected limits')
+              for item in z.infolist():
+                  p = PurePosixPath(item.filename)
+                  if p.is_absolute() or '..' in p.parts or not p.parts or '.git' in p.parts or stat.S_ISLNK(item.external_attr >> 16):
+                      raise ValueError('Unsafe archive member')
+                  if p.parts[0] == '.github' or item.is_dir():
+                      continue
+                  target = Path(*p.parts)
+                  target.parent.mkdir(parents=True, exist_ok=True)
+                  target.write_bytes(z.read(item))
+          PY
+            git add -A
+            git rm -- "$archive"
+            npm test
+            python3 -m unittest discover -s server -p 'test_*.py'
+            node scripts/build-ui.cjs
+            node customer/build-ui.cjs
+            git diff --exit-code -- src/bundle.js preview.html customer/src/bundle.js customer/preview.html
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Import Darbi V0.9.1 source"
+            git push origin HEAD:main
+          else
+            npm test
+            python3 -m unittest discover -s server -p 'test_*.py'
+            node scripts/build-ui.cjs
+            node customer/build-ui.cjs
+            git diff --exit-code -- src/bundle.js preview.html customer/src/bundle.js customer/preview.html
+          fi
+          echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+  apk:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [driver, customer]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.revision }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build and verify test APK
+        env:
+          DARBI_BUILD_TEST_ONLY: '1'
+        run: bash scripts/build-preview.sh "${{ matrix.app }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: darbi-${{ matrix.app }}-0.9.1-local-test
+          path: release-artifacts/${{ matrix.app }}/
+          if-no-files-found: error
+          retention-days: 7
